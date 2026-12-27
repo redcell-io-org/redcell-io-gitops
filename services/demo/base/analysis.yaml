@@ -1,0 +1,17 @@
+# Lab-grade check: the canary must answer /healthz with {"status":"ok"}.
+# In production, replace with a Prometheus query on error rate and latency.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: canary-health
+spec:
+  metrics:
+    - name: healthz
+      interval: 10s
+      count: 3
+      failureLimit: 1
+      successCondition: result == "ok"
+      provider:
+        web:
+          url: http://demo-canary/healthz
+          jsonPath: "{$.status}"
