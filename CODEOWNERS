@@ -1,0 +1,3 @@
+# Production overlays need platform or service-owner approval.
+/services/*/overlays/prod/   @redcell-io-org/platform-team
+/apps/                       @redcell-io-org/platform-team
