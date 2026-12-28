@@ -25,7 +25,13 @@ jobs:
       - name: Build every overlay
         run: |
           set -euo pipefail
-          for overlay in services/*/overlays/*/; do
+          shopt -s nullglob
+          overlays=(services/*/overlays/*/)
+          if [ "${#overlays[@]}" -eq 0 ]; then
+            echo "::error::no overlays found under services/*/overlays/*/"
+            exit 1
+          fi
+          for overlay in "${overlays[@]}"; do
             echo "::group::$overlay"
             if ! kustomize build "$overlay" > /dev/null; then
               echo "::error::kustomize build failed for $overlay"
