@@ -1,3 +1,6 @@
 # Production overlays need platform or service-owner approval.
 /services/*/overlays/prod/   @redcell-io-org/platform-team
 /apps/                       @redcell-io-org/platform-team
+
+# Workflow changes (this repo's own CI) need platform-team review too.
+/.github/                    @redcell-io-org/platform-team

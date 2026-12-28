@@ -50,3 +50,38 @@ a namespace of the same name (for example `demo-dev`).
 3. The ApplicationSet picks up the new `overlays/dev` folder automatically
    on its next refresh; no changes to `apps/applicationset.yaml` are
    needed for a new service.
+
+## Canonical overlay format
+
+Each overlay's `kustomization.yaml` is kept in the exact layout the
+`kustomize edit set image` command itself produces: list items (under
+`resources:`, `images:`, `patches:`) at column 0 under their key, map keys
+inside `images:` and inside each `patches:` entry sorted alphabetically,
+and each patch written as `- patch: |-` followed by a `target:` block
+(not inline `{kind: ..., name: ...}`). There are no inline comments in
+these files, because the tool that edits them (`kustomize edit set
+image`, run by the `promote-dev` shared workflow) rewrites the whole file
+and drops any comments it finds; keeping this repo's files already in
+that shape means a promotion is a true one-line diff (just the `images:`
+entry), with no incidental reformatting noise. Anything that would have
+been an inline comment (for example, why the analysis URL is fully
+qualified — see `docs/DECISIONS.md`, D-004, in the coordination repo) is
+explained here instead.
+
+The `dev` overlay's image is set by digest (it has already been through
+one promotion); `staging` and `prod` still have `newTag: initial`
+because they are not wired into the ApplicationSet yet (D-003).
+
+## Validation check
+
+`.github/workflows/validate.yml` runs `kustomize build` against every
+`services/*/overlays/*` directory on each pull request and on push to
+`main`, so a broken overlay cannot merge. The job is named
+`kustomize-build`.
+
+## Code ownership
+
+`CODEOWNERS` requires `@redcell-io-org/platform-team` review for
+production overlays, `apps/` (the ApplicationSet), and this repo's own
+`.github/` workflows. Dev and staging overlay changes do not require a
+code-owner, so routine promotions stay fast.

@@ -1,0 +1,35 @@
+# Renders every service overlay so a broken kustomization.yaml cannot merge.
+# kustomize ships on the GitHub-hosted Ubuntu runner (D-007); this prints
+# its version first so a missing tool fails clearly instead of confusingly.
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  kustomize-build:
+    name: kustomize-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check kustomize is available
+        run: kustomize version
+
+      - name: Build every overlay
+        run: |
+          set -euo pipefail
+          for overlay in services/*/overlays/*/; do
+            echo "::group::$overlay"
+            if ! kustomize build "$overlay" > /dev/null; then
+              echo "::error::kustomize build failed for $overlay"
+              exit 1
+            fi
+            echo "::endgroup::"
+          done
