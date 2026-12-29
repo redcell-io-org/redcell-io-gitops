@@ -86,7 +86,8 @@ jobs:
               sys.exit(1)
 
           overlays = sorted(
-              p.rstrip("/") for p in glob.glob("services/*/overlays/*/")
+              p.replace("\\", "/").rstrip("/")
+              for p in glob.glob("services/*/overlays/*/")
           )
 
           oidc_issuer = os.environ["COSIGN_OIDC_ISSUER"]
