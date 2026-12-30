@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check kustomize is available
         run: kustomize version
@@ -39,3 +39,125 @@ jobs:
             fi
             echo "::endgroup::"
           done
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v3.1.7'
+
+      - name: Verify every generated overlay's images (gate 3)
+        # "Generated" overlays are the ones the ApplicationSet's git
+        # generator turns into a running Argo CD Application (today
+        # services/*/overlays/dev, read from apps/applicationset.yaml, not
+        # hard-coded). Every image in a generated overlay must be
+        # referenced by digest and pass the same verification policy as
+        # gates 1 and 2 (D-014), checked anonymously because the policy
+        # requires each service's GHCR package to be public. Overlays that
+        # are not generated (staging and prod, until increment 3) are
+        # rendered above but not verified here; the skip is logged.
+        env:
+          COSIGN_OIDC_ISSUER: https://token.actions.githubusercontent.com
+          COSIGN_IDENTITY_REGEXP: '^https://github\.com/redcell-io-org/redcell-io-platform-workflows/\.github/workflows/build-image\.yml@refs/tags/v[0-9]+(\.[0-9]+)*$'
+        run: |
+          set -euo pipefail
+          pip install --quiet "PyYAML==6.0.2"
+          python3 - <<'PYEOF'
+          import fnmatch
+          import glob
+          import os
+          import re
+          import subprocess
+          import sys
+
+          import yaml
+
+          with open("apps/applicationset.yaml") as f:
+              appset = yaml.safe_load(f)
+
+          patterns = []
+          for generator in appset.get("spec", {}).get("generators", []):
+              git_gen = generator.get("git", {})
+              for directory in git_gen.get("directories", []):
+                  path = directory.get("path")
+                  if path:
+                      patterns.append(path)
+
+          if not patterns:
+              print("::error::no generator directory patterns found in apps/applicationset.yaml")
+              sys.exit(1)
+
+          overlays = sorted(
+              p.replace("\\", "/").rstrip("/")
+              for p in glob.glob("services/*/overlays/*/")
+          )
+
+          oidc_issuer = os.environ["COSIGN_OIDC_ISSUER"]
+          identity_regexp = os.environ["COSIGN_IDENTITY_REGEXP"]
+          image_name_re = re.compile(r"^ghcr\.io/redcell-io-org/([A-Za-z0-9_.-]+)(?=[:@])")
+
+          def find_images(node):
+              found = []
+              if isinstance(node, dict):
+                  for key, value in node.items():
+                      if key == "image" and isinstance(value, str):
+                          found.append(value)
+                      else:
+                          found.extend(find_images(value))
+              elif isinstance(node, list):
+                  for item in node:
+                      found.extend(find_images(item))
+              return found
+
+          failed = False
+          for overlay in overlays:
+              generated = any(fnmatch.fnmatch(overlay, pattern) for pattern in patterns)
+              if not generated:
+                  print(f"::notice::{overlay} is rendered only (not selected by the "
+                        "ApplicationSet generator); skipping gate 3")
+                  continue
+
+              print(f"::group::gate 3 - {overlay}")
+              rendered = subprocess.run(
+                  ["kustomize", "build", overlay], capture_output=True, text=True
+              )
+              if rendered.returncode != 0:
+                  print(rendered.stderr)
+                  print(f"::error::kustomize build failed for {overlay}")
+                  failed = True
+                  print("::endgroup::")
+                  continue
+
+              images = set()
+              for doc in yaml.safe_load_all(rendered.stdout):
+                  images.update(find_images(doc))
+
+              for image in sorted(images):
+                  if "@sha256:" not in image:
+                      print(f"::error::{overlay}: image '{image}' is not referenced by digest (@sha256:...)")
+                      failed = True
+                      continue
+
+                  match = image_name_re.match(image)
+                  if not match:
+                      print(f"::error::{overlay}: image '{image}' does not match "
+                            "ghcr.io/redcell-io-org/<repo>; cannot derive the expected caller repository")
+                      failed = True
+                      continue
+
+                  repo = f"redcell-io-org/{match.group(1)}"
+                  verify = subprocess.run(
+                      [
+                          "cosign", "verify",
+                          "--certificate-oidc-issuer", oidc_issuer,
+                          "--certificate-identity-regexp", identity_regexp,
+                          "--certificate-github-workflow-repository", repo,
+                          image,
+                      ]
+                  )
+                  if verify.returncode != 0:
+                      print(f"::error::{overlay}: signature verification failed for '{image}'")
+                      failed = True
+
+              print("::endgroup::")
+
+          sys.exit(1 if failed else 0)
+          PYEOF

@@ -79,9 +79,40 @@ because they are not wired into the ApplicationSet yet (D-003).
 `main`, so a broken overlay cannot merge. The job is named
 `kustomize-build`.
 
+### Gate 3 - image signature verification
+
+The same job also verifies every image in each **generated** overlay (the
+ones the ApplicationSet's git generator turns into a running Application;
+today `services/*/overlays/dev`, read from `apps/applicationset.yaml`
+rather than hard-coded). For each generated overlay:
+
+- every `image:` value in the rendered manifests must be referenced by
+  digest (`@sha256:...`); a tag-only reference, including the placeholder
+  `initial`, fails the check
+- the image must pass `cosign verify` against the same policy used by
+  `build-image.yml` and `promote-dev.yml` (D-014): issuer
+  `https://token.actions.githubusercontent.com`, an anchored identity
+  regexp naming `build-image.yml` at a released tag, and the caller
+  repository derived from the image name
+
+This check runs **anonymously** (no registry login), so **every service's
+GHCR package must be public** before its first gitops change goes in.
+Overlays that are not generated (`staging` and `prod`, until increment 3)
+are still rendered above, but not verified here; the skip is logged.
+Because `kustomize-build` is already a required check on this repo's
+ruleset, gate 3 is mandatory for every pull request, however it was
+created.
+
 ## Code ownership
 
 `CODEOWNERS` requires `@redcell-io-org/platform-team` review for
 production overlays, `apps/` (the ApplicationSet), and this repo's own
 `.github/` workflows. Dev and staging overlay changes do not require a
 code-owner, so routine promotions stay fast.
+
+## Dependabot
+
+`.github/dependabot.yml` checks the `github-actions` ecosystem weekly and
+opens one grouped pull request for all updated actions. Because it
+touches `.github/`, its PRs need the same code-owner review as any other
+workflow change.
