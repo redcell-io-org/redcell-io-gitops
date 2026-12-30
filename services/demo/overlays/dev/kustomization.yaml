@@ -3,7 +3,7 @@ kind: Kustomization
 resources:
 - ../../base
 images:
-- digest: sha256:edb025e44ff64209cd002f0c22273256256c8f91de068110453a7c8a953705eb
+- digest: sha256:6a34d73831f365695b99ee6b1ce2866996c3d6ce3ad7afebb05ff4191af38124
   name: app
   newName: ghcr.io/redcell-io-org/redcell-io-demo-service
 patches:
