@@ -1,0 +1,42 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: orders
+spec:
+  replicas: 4
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: orders
+  template:
+    metadata:
+      labels:
+        app: orders
+    spec:
+      containers:
+        - name: app
+          image: app            # replaced by kustomize "images:" in each overlay
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 128Mi}
+  strategy:
+    canary:
+      stableService: orders-stable
+      canaryService: orders-canary
+      steps:
+        - setWeight: 25
+        - pause: {duration: 30s}
+        - analysis:
+            templates:
+              - templateName: canary-health
+        - setWeight: 50
+        - pause: {duration: 30s}
+        - setWeight: 100
