@@ -1,6 +1,10 @@
 # Renders every service overlay so a broken kustomization.yaml cannot merge.
 # kustomize ships on the GitHub-hosted Ubuntu runner (D-007); this prints
 # its version first so a missing tool fails clearly instead of confusingly.
+#
+# The template-drift check below runs as steps in this same job (not a
+# separate job) so it is enforced by the ruleset's existing required check
+# (kustomize-build) without a ruleset change.
 name: validate
 
 on:
@@ -162,22 +166,14 @@ jobs:
           sys.exit(1 if failed else 0)
           PYEOF
 
-  template-drift:
-    # Not a gate-3 check and not required: templates/ sits outside
-    # services/*/overlays/*/, so kustomize-build above never renders or
-    # scans it. This job only guards against the service template quietly
-    # drifting away from the real demo service it was copied from
-    # (architecture.md section 13.5).
-    name: template-drift
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Check kustomize is available
-        run: kustomize version
-
       - name: Render the template for demo and compare (ignoring the digest)
+        # Not a gate-3 check: templates/ sits outside services/*/overlays/*/,
+        # so the "Build every overlay" step above never renders or scans it.
+        # This step only guards against the service template quietly
+        # drifting away from the real demo service it was copied from
+        # (architecture.md section 13.5). Kept as a step in this job
+        # (not a separate job) so it is enforced by the ruleset's existing
+        # required check (kustomize-build) without a ruleset change.
         env:
           SERVICE: demo
           REPO: redcell-io-demo-service
