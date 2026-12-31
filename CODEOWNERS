@@ -4,3 +4,12 @@
 
 # Workflow changes (this repo's own CI) need platform-team review too.
 /.github/                    @redcell-io-org/platform-team
+
+# A service's Rollout, Services and AnalysisTemplate (base), the service
+# template new services are onboarded from, and this file itself, all need
+# platform-team review. A plain dev promotion only touches overlays/dev,
+# which none of these patterns cover, so it still needs no review (increment
+# 2b; found as a known limitation in architecture.md section 9).
+/CODEOWNERS                  @redcell-io-org/platform-team
+/services/*/base/            @redcell-io-org/platform-team
+/templates/                  @redcell-io-org/platform-team
