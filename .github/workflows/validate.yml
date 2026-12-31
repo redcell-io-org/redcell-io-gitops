@@ -189,9 +189,27 @@ jobs:
           mkdir -p "$tmp/services/${SERVICE}/overlays"
           cp -r "templates/service/base" "$tmp/services/${SERVICE}/base"
           cp -r "templates/service/overlays/dev" "$tmp/services/${SERVICE}/overlays/dev"
-          grep -rl -e '__SERVICE__' -e '__REPO__' "$tmp/services/${SERVICE}" | while IFS= read -r f; do
+
+          # grep -rl exits 1 (no match, tolerated here) or 2 (a real error,
+          # which must still fail the step) under `set -e`/pipefail; a pipe
+          # into `while read` would hide that exit status, so collect
+          # matches into a file first (C2). $RUNNER_TEMP is the runner's
+          # own per-job temp directory, not a fixed path.
+          match_file="$(mktemp "${RUNNER_TEMP}/placeholders.XXXXXX")"
+          set +e
+          grep -rl -e '__SERVICE__' -e '__REPO__' "$tmp/services/${SERVICE}" > "$match_file"
+          grep_status=$?
+          set -e
+          if [ "$grep_status" -gt 1 ]; then
+            echo "::error::grep failed while scanning $tmp/services/${SERVICE} for placeholders"
+            rm -f "$match_file"
+            rm -rf "$tmp"
+            exit 1
+          fi
+          while IFS= read -r f; do
             sed -i "s/__SERVICE__/${SERVICE}/g; s/__REPO__/${REPO}/g" "$f"
-          done
+          done < "$match_file"
+          rm -f "$match_file"
 
           kustomize build "$tmp/services/${SERVICE}/overlays/dev" > "$tmp/template-rendered.yaml"
           kustomize build "services/${SERVICE}/overlays/dev" > "$tmp/actual-rendered.yaml"
