@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../base
+images:
+- digest: sha256:6cfbfeb99f2d5f5521b747c48aa0c234ec47f7550f94da19c15d81daae80d9fd
+  name: app
+  newName: ghcr.io/redcell-io-org/redcell-io-orders
+patches:
+- patch: |-
+    - op: replace
+      path: /spec/replicas
+      value: 2
+  target:
+    kind: Rollout
+    name: orders
+- patch: |-
+    - op: replace
+      path: /spec/metrics/0/provider/web/url
+      value: http://orders-canary.orders-dev.svc.cluster.local/healthz
+  target:
+    kind: AnalysisTemplate
+    name: canary-health
