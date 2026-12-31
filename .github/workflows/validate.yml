@@ -161,3 +161,78 @@ jobs:
 
           sys.exit(1 if failed else 0)
           PYEOF
+
+  template-drift:
+    # Not a gate-3 check and not required: templates/ sits outside
+    # services/*/overlays/*/, so kustomize-build above never renders or
+    # scans it. This job only guards against the service template quietly
+    # drifting away from the real demo service it was copied from
+    # (architecture.md section 13.5).
+    name: template-drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check kustomize is available
+        run: kustomize version
+
+      - name: Render the template for demo and compare (ignoring the digest)
+        env:
+          SERVICE: demo
+          REPO: redcell-io-demo-service
+        run: |
+          set -euo pipefail
+          pip install --quiet "PyYAML==6.0.2"
+
+          tmp="$(mktemp -d)"
+          mkdir -p "$tmp/services/${SERVICE}/overlays"
+          cp -r "templates/service/base" "$tmp/services/${SERVICE}/base"
+          cp -r "templates/service/overlays/dev" "$tmp/services/${SERVICE}/overlays/dev"
+          grep -rl -e '__SERVICE__' -e '__REPO__' "$tmp/services/${SERVICE}" | while IFS= read -r f; do
+            sed -i "s/__SERVICE__/${SERVICE}/g; s/__REPO__/${REPO}/g" "$f"
+          done
+
+          kustomize build "$tmp/services/${SERVICE}/overlays/dev" > "$tmp/template-rendered.yaml"
+          kustomize build "services/${SERVICE}/overlays/dev" > "$tmp/actual-rendered.yaml"
+
+          python3 - "$tmp/template-rendered.yaml" "$tmp/actual-rendered.yaml" <<'PYEOF'
+          import json
+          import re
+          import sys
+
+          import yaml
+
+          def strip_digest(node):
+              if isinstance(node, dict):
+                  out = {}
+                  for key, value in node.items():
+                      if key == "image" and isinstance(value, str):
+                          out[key] = re.sub(r"@sha256:[0-9a-f]{64}$", "", value)
+                      else:
+                          out[key] = strip_digest(value)
+                  return out
+              if isinstance(node, list):
+                  return [strip_digest(item) for item in node]
+              return node
+
+          def normalise(path):
+              with open(path) as f:
+                  docs = [strip_digest(d) for d in yaml.safe_load_all(f) if d is not None]
+              docs.sort(key=lambda d: (d.get("kind", ""), d.get("metadata", {}).get("name", "")))
+              return docs
+
+          template_docs = normalise(sys.argv[1])
+          actual_docs = normalise(sys.argv[2])
+
+          if template_docs != actual_docs:
+              print("::error::templates/service rendered for demo does not match "
+                    "services/demo/base + overlays/dev (apart from the image digest); "
+                    "update templates/service to match, or update services/demo to match")
+              print(json.dumps({"template": template_docs, "actual": actual_docs}, indent=2, sort_keys=True))
+              sys.exit(1)
+
+          print("OK: templates/service rendered for demo matches services/demo (apart from the digest)")
+          PYEOF
+
+          rm -rf "$tmp"

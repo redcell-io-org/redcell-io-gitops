@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../base
+images:
+- name: app
+  newName: ghcr.io/redcell-io-org/__REPO__
+patches:
+- patch: |-
+    - op: replace
+      path: /spec/replicas
+      value: 2
+  target:
+    kind: Rollout
+    name: __SERVICE__
+- patch: |-
+    - op: replace
+      path: /spec/metrics/0/provider/web/url
+      value: http://__SERVICE__-canary.__SERVICE__-dev.svc.cluster.local/healthz
+  target:
+    kind: AnalysisTemplate
+    name: canary-health
